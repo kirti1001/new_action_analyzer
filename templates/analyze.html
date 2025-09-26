@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Critical Action Analyzer - Pose & Movement Analysis</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/js/all.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vanta@latest/dist/vanta.net.min.js"></script>
+  <style>
+    :root {
+      --primary: #3f51b5;
+      --secondary: #00ff00;
+      --danger: #ff0000;
+      --warning: #ff9800;
+      --bg: #121212;
+      --card: #1e1e1e;
+      --text: #ffffff;
+      --border: #333;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+    
+    /* Navbar */
+    .nav-container { background: var(--card); padding: 1rem 0; position: sticky; top: 0; z-index: 100; border-bottom: 1px solid var(--border); }
+    .nav { display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-size: 1.5rem; font-weight: bold; color: var(--primary); }
+    .nav-links { display: flex; list-style: none; gap: 2rem; }
+    .nav-link { color: var(--text); text-decoration: none; transition: color 0.3s; }
+    .nav-link:hover { color: var(--primary); }
+    .areas-dropdown { position: relative; }
+    .areas-dropdown.active { display: block; }
+    .dropdown-menu { display: none; position: absolute; top: 100%; left: 0; background: var(--card); min-width: 200px; box-shadow: 0 4px 8px rgba(0,0,0,0.5); border-radius: 8px; padding: 1rem; }
+    .areas-dropdown.active .dropdown-menu { display: block; }
+    .mobile-auth { display: flex; gap: 1rem; }
+    .mobile-menu-btn { display: none; background: none; border: none; color: var(--text); font-size: 1.5rem; cursor: pointer; }
+    
+    /* Hero */
+    .hero { text-align: center; padding: 4rem 0; background: linear-gradient(135deg, var(--primary), #5c6bc0); }
+    .hero h1 { font-size: 3rem; margin-bottom: 1rem; }
+    .hero p { font-size: 1.2rem; margin-bottom: 2rem; opacity: 0.9; }
+    #hero-analysis-btn { background: var(--secondary); color: var(--bg); padding: 1rem 2rem; border: none; border-radius: 50px; font-size: 1.1rem; cursor: pointer; transition: transform 0.3s; }
+    #hero-analysis-btn:hover { transform: scale(1.05); }
+    
+    /* Analysis Section */
+    #analysis { padding: 4rem 0; }
+    .section-title { text-align: center; font-size: 2.5rem; margin-bottom: 2rem; color: var(--primary); }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; margin-bottom: 2rem; }
+    button { background: var(--primary); color: var(--text); padding: 0.8rem 1.5rem; border: none; border-radius: 8px; cursor: pointer; transition: background 0.3s; }
+    button:hover:not(:disabled) { background: #5c6bc0; }
+    button:disabled { background: var(--border); cursor: not-allowed; }
+    #analysis-time-slider { width: 200px; margin: 0 1rem; }
+    .timer-display { display: flex; align-items: center; gap: 1rem; justify-content: center; margin-bottom: 2rem; }
+    
+    /* Camera & Skeleton */
+    .video-container { display: flex; flex-wrap: wrap; gap: 2rem; justify-content: center; margin-bottom: 2rem; }
+    .input_video, .output_canvas { max-width: 100%; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    #skeleton-canvas { background: rgba(0,0,0,0.5); border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    #camera-overlay, #skeleton-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.7); color: var(--text); padding: 1rem; border-radius: 8px; display: block; }
+    .indicator-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 0.5rem; }
+    .indicator-dot.red { background: var(--danger); }
+    .indicator-dot.green { background: var(--secondary); }
+    .indicator-dot.yellow { background: var(--warning); }
+    #camera-status { margin-top: 1rem; text-align: center; }
+    
+    /* Metrics Dashboard */
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 2rem; margin-bottom: 2rem; }
+    .metric-card { background: var(--card); padding: 1.5rem; border-radius: 12px; text-align: center; border: 1px solid var(--border); }
+    .metric-title { font-size: 1.2rem; margin-bottom: 1rem; color: var(--primary); }
+    .score { font-size: 2rem; font-weight: bold; margin-bottom: 0.5rem; }
+    .progress { background: var(--border); height: 8px; border-radius: 4px; overflow: hidden; margin: 1rem 0; }
+    .progress-fill { height: 100%; background: var(--secondary); width: 0%; transition: width 0.3s; }
+    .trend { display: flex; align-items: center; justify-content: center; gap: 0.5rem; font-size: 0.9rem; opacity: 0.8; }
+    
+    /* Progress Bar */
+    #analysis-progress-container { text-align: center; margin: 2rem 0; }
+    .progress-bar { background: var(--border); height: 10px; border-radius: 5px; overflow: hidden; width: 100%; max-width: 400px; margin: 0 auto; }
+    #analysis-progress { height: 100%; background: var(--secondary); width: 0%; transition: width 0.3s; }
+    
+    /* Report Section */
+    #report-section { display: none; background: var(--card); padding: 2rem; border-radius: 12px; margin-top: 2rem; border: 1px solid var(--border); }
+    #report-section h2 { margin-bottom: 1rem; color: var(--primary); }
+    
+    /* Stats */
+    .stats { display: flex; justify-content: space-around; margin-bottom: 2rem; flex-wrap: wrap; }
+    .stat { text-align: center; }
+    .stat-label { font-size: 0.9rem; opacity: 0.7; margin-bottom: 0.5rem; }
+    .stat-value { font-size: 1.5rem; font-weight: bold; color: var(--secondary); }
+    
+    /* Mobile */
+    @media (max-width: 768px) {
+      .mobile-menu-btn { display: block; }
+      .nav-links, .mobile-auth { display: none; }
+      .nav-links.active, .mobile-auth.active { display: flex; flex-direction: column; position: absolute; top: 100%; left: 0; width: 100%; background: var(--card); padding: 1rem; }
+      .hero h1 { font-size: 2rem; }
+      .video-container { flex-direction: column; align-items: center; }
+      .controls { flex-direction: column; align-items: center; }
+      body.menu-open { overflow: hidden; }
+    }
+    
+    /* Vanta Background (optional) */
+    body.vanta-bg { min-height: 100vh; }
+  </style>
+</head>
+<body class="vanta-bg">
+  <!-- Navbar -->
+  <nav class="nav-container">
+    <div class="container">
+      <div class="nav">
+        <div class="logo">AI Analyzer</div>
+        <ul class="nav-links">
+          <li><a href="#" class="nav-link">Home</a></li>
+          <li class="areas-dropdown">
+            <a href="#" class="nav-link">Areas <i class="fas fa-chevron-down"></i></a>
+            <div class="dropdown-menu">
+              <a href="#" class="nav-link">Posture</a>
+              <a href="#" class="nav-link">Balance</a>
+              <a href="#" class="nav-link">Symmetry</a>
+            </div>
+          </li>
+          <li><a href="#" class="nav-link">About</a></li>
+        </ul>
+        <div class="mobile-auth">
+          <button>Login</button>
+          <button>Sign Up</button>
+        </div>
+        <button class="mobile-menu-btn"><i class="fas fa-bars"></i></button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero Section -->
+  <section class="hero">
+    <div class="container">
+      <h1>AI Critical Action Analyzer</h1>
+      <p>Analyze your posture, balance, symmetry, and motion in real-time using advanced pose detection.</p>
+      <button id="hero-analysis-btn"><i class="fas fa-play"></i> Start Analysis</button>
+    </div>
+  </section>
+
+  <!-- Analysis Section -->
+  <section id="analysis">
+    <div class="container">
+      <h2 class="section-title">Live Pose Analysis</h2>
+      
+      <!-- Timer Controls -->
+      <div class="timer-display">
+        <label>Analysis Duration:</label>
+        <input type="range" id="analysis-time-slider" min="3" max="30" value="5">
+        <span id="time-display">5</span>
+        <span id="selected-time-value">5 seconds</span>
+      </div>
+      
+      <!-- Controls -->
+      <div class="controls">
+        <button id="start-camera"><i class="fas fa-camera"></i> Start Camera</button>
+        <button id="stop-camera" disabled><i class="fas fa-stop"></i> Stop</button>
+        <button id="reset-data"><i class="fas fa-refresh"></i> Reset</button>
+        <button id="capture-frame" disabled><i class="fas fa-camera-retro"></i> Capture Frame</button>
+        <button id="generate-report-btn" disabled><i class="fas fa-file-download"></i> Generate Report</button>
+      </div>
+      
+      <!-- Progress Bar -->
+      <div id="analysis-progress-container">
+        <label>Analysis Progress</label>
+        <div class="progress-bar">
+          <div id="analysis-progress" class="progress-fill"></div>
+        </div>
+      </div>
+      
+      <!-- Video & Skeleton -->
+      <div class="video-container">
+        <div style="position: relative;">
+          <video class="input_video" autoplay playsinline style="display: none;"></video>
+          <canvas class="output_canvas" width="640" height="480"></canvas>
+          <div id="camera-overlay">Camera Off<br><i class="fas fa-video-slash"></i></div>
+          <div id="camera-status">Camera Off</div>
+          <div class="camera-indicator"><span class="indicator-dot red"></span> Inactive</div>
+        </div>
+        <div>
+          <canvas id="skeleton-canvas" width="320" height="240"></canvas>
+          <div id="skeleton-overlay">No Pose Detected<br><i class="fas fa-user-slash"></i></div>
+          <div id="skeleton-status" class="indicator-dot red"></div>
+        </div>
+      </div>
+      
+      <!-- Stats -->
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-label">Landmarks Visible</div>
+          <div id="landmarks-count" class="stat-value">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Confidence</div>
+          <div id="confidence-score" class="stat-value">0%</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Frame Rate</div>
+          <div id="frame-rate" class="stat-value">0 FPS</div>
+        </div>
+      </div>
+      
+      <!-- Metrics Dashboard -->
+      <div class="metrics">
+        <div class="metric-card">
+          <div class="metric-title">Posture</div>
+          <div id="posture-score" class="score">0%</div>
+          <div class="progress"><div id="posture-progress" class="progress-fill"></div></div>
+          <div id="posture-trend" class="trend"><i class="fas fa-minus"></i> <span>No previous data</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-title">Balance</div>
+          <div id="balance-score" class="score">0%</div>
+          <div class="progress"><div id="balance-progress" class="progress-fill"></div></div>
+          <div id="balance-trend" class="trend"><i class="fas fa-minus"></i> <span>No previous data</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-title">Symmetry</div>
+          <div id="symmetry-score" class="score">0%</div>
+          <div class="progress"><div id="symmetry-progress" class="progress-fill"></div></div>
+          <div id="symmetry-trend" class="trend"><i class="fas fa-minus"></i> <span>No previous data</span></div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-title">Motion</div>
+          <div id="motion-score" class="score">0%</div>
+          <div class="progress"><div id="motion-progress" class="progress-fill"></div></div>
+          <div id="motion-trend" class="trend"><i class="fas fa-minus"></i> <span>No previous data</span></div>
+        </div>
+      </div>
+      
+      <!-- Report Section -->
+      <div id="report-section">
+        <h2>Analysis Report</h2>
+        <p>Analysis complete! Download your detailed report below. Data is also logged in the console.</p>
+        <button id="generate-report-btn" style="display: block; margin: 1rem auto;">Download Report</button>
+        <div id="report-content" style="margin-top: 1rem; white-space: pre-wrap; background: var(--bg); padding: 1rem; border-radius: 8px; max-height: 400px; overflow-y: auto;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- JavaScript -->
+  <script>
+    // Paste the full index.js code here (from the previous response)
+    // For brevity, I'm summarizing: Include the entire JS code starting from const DEBUG = true; to the end.
+    // You can copy it directly from the last JS block I provided.
+    
+    // Example placeholder (replace with full JS):
+    const DEBUG = true;
+    // ... (full JS code here)
+  </script>
+</body>
+</html>
