@@ -1,6 +1,6 @@
 // index.js (Optimized AI Critical Action Analyzer - Efficient Load Balancing & Error-Free)
 // Simplified for core tasks: Timer (default 5s), Start/Stop/Reset, Pose at 30 FPS (sample 2/sec), Local data collection (backend optional),
-// Dynamic UI, Synced skeleton (2D fallback, no WebGL errors), Data-based report. No spaces in getUser Media, full syntax check, no assumptions.
+// Dynamic UI, Synced skeleton (2D canvas only), Data-based report. No spaces in getUser Media, full syntax check, no assumptions.
 
 const DEBUG = true;
 
@@ -13,7 +13,7 @@ function error(...args) {
 }
 
 // Constants
-const FPS_CAP = 30; // Pose ~30 FPS
+const FPS_CAP = 20; // Pose ~30 FPS
 const SAMPLING_FPS = 2; // Sample 2/sec
 const VISIBLE_THRESHOLD = 0.5;
 const ANALYSIS_MAX_SAMPLES = 20;
@@ -48,7 +48,7 @@ function batchUpdate(fn) {
 
 // Metrics (main thread for simplicity/reliability)
 function calculateMetrics(landmarks, previous) {
-  if (!landmarks || landmarks.length < 33) return { posture: 0, balance: 0, symmetry: 0, motion: 0 };
+  if (!landmarks || landmarks.length < 1) return { posture: 0, balance: 0, symmetry: 0, motion: 0 };
 
   const leftShoulder = landmarks[11], rightShoulder = landmarks[12];
   const leftHip = landmarks[23], rightHip = landmarks[24];
@@ -96,7 +96,7 @@ function calculateMetrics(landmarks, previous) {
 
 // DOM Ready
 document.addEventListener('DOMContentLoaded', async () => {
-  if (typeof Pose === 'undefined' || typeof Camera === 'undefined' || typeof THREE === 'undefined') {
+  if (typeof Pose === 'undefined' || typeof Camera === 'undefined') {
     error('Required libraries not loaded');
     alert('Libraries failed to load. Refresh page.');
     return;
@@ -104,15 +104,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   log('Libraries loaded');
 
   // Core vars
-  let pose, camera, video, canvas, ctx, skeletonCanvas, skeletonCtx, scene, renderer, camera3D, skeleton;
-  let isAnalyzing = false, frameData = [], sampleInterval, previousLandmarks = null, latestLandmarks = [], noPoseTimer = 0, use3D = false;
+  let pose, camera, video, canvas, ctx, skeletonCanvas, skeletonCtx;
+  let isAnalyzing = false, frameData = [], sampleInterval, previousLandmarks = null, latestLandmarks = [], noPoseTimer = 0;
   let fpsCounter = { frames: 0, lastTime: 0 };
   window.lastVel = 0;
   const metricThrottle = throttle(() => calculateMetrics(latestLandmarks, previousLandmarks), 100);
   const updateSkeletonThrottle = throttle((landmarks) => {
     latestLandmarks = landmarks;
-    if (use3D && skeleton) updateSkeleton3D(landmarks);
-    else if (skeletonCtx) updateSkeleton2D(landmarks);
+    if (skeletonCtx) updateSkeleton2D(landmarks);
   }, 1000 / FPS_CAP);
 
   // Navbar (simplified, no errors)
@@ -173,13 +172,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (skeletonCanvas) {
       const rect = skeletonCanvas.getBoundingClientRect();
-      if (use3D && renderer && camera3D) {
-        camera3D.aspect = rect.width / rect.height;
-        camera3D.updateProjectionMatrix();
-        renderer.setSize(rect.width, rect.height);
-      } else if (skeletonCtx) {
-        skeletonCanvas.width = rect.width;
-        skeletonCanvas.height = rect.height;
+      skeletonCanvas.width = rect.width;
+      skeletonCanvas.height = rect.height;
+      if (skeletonCtx) {
+        updateSkeleton2D(latestLandmarks);
       }
     }
   });
@@ -195,34 +191,24 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Vanta (optional, no errors)
-  if (window.innerWidth > 768 && VANTA?.NET) {
+  if (window.innerWidth > 1000 && VANTA?.NET) {
     VANTA.NET({
       el: document.body,
       mouseControls: true,
       touchControls: false,
       gyroControls: false,
       minHeight: 200,
-      minWidth: 250,
+      minWidth: 300,
       scale: 1,
       scaleMobile: 0.8,
       color: 0x3f51b5,
       backgroundColor: 0x0,
-      points: 12,
-      maxDistance: 20,
-      spacing: 15
+      points: 20,
+      maxDistance: 15,
+      spacing: 12
     });
   }
 
-  // WebGL check (robust, no errors on failure)
-  function isWebGLSupported() {
-    try {
-      const c = document.createElement('canvas');
-      const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-      return !!gl;
-    } catch (e) {
-      return false;
-    }
-  }
 
   // Pose init (no errors)
   async function initPose(attempt = 1) {
@@ -235,8 +221,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         modelComplexity: 1,
         smoothLandmarks: true,
         enableSegmentation: false,
-        minDetectionConfidence: 0.5,
-        minTrackingConfidence: 0.5
+        minDetectionConfidence: 0.4,
+        minTrackingConfidence: 0.4
       });
       pose.onResults(onPoseResults);
       log('Pose ready');
@@ -251,166 +237,113 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // Skeleton init (3D with robust fallback, no WebGL errors)
-  let animateId = null;
+  // Skeleton init (2D canvas only - no Three.js)
   function initSkeleton() {
     const container = document.getElementById('skeleton-canvas');
     if (!container) return error('No skeleton canvas');
 
     skeletonCanvas = container;
     skeletonCtx = container.getContext('2d');
-
-    if (!isWebGLSupported()) {
-      log('WebGL unsupported, using 2D');
-      use3D = false;
-      init2DFallback();
-      return;
-    }
-
-    try {
-      // Test WebGL context creation safely
-      const testCanvas = document.createElement('canvas');
-      const testGl = testCanvas.getContext('webgl');
-      if (!testGl) {
-        throw new Error('WebGL context creation failed');
-      }
-
-      scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x00000000);
-
-      camera3D = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
-      camera3D.position.z = 5;
-
-      renderer = new THREE.WebGLRenderer({ canvas: container, alpha: true, antialias: false, preserveDrawingBuffer: false });
-      renderer.setSize(container.clientWidth, container.clientHeight);
-      use3D = true;
-
-      skeleton = new THREE.Group();
-      const material = new THREE.LineBasicMaterial({ color: 0x00ff00 });
-      CONNECTIONS.forEach(([i, j], idx) => {
-        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-        const line = new THREE.Line(geo, material);
-        skeleton.add(line);
-      });
-      for (let i = 0; i < 33; i++) {
-        const geo = new THREE.SphereGeometry(0.03, 8, 6);
-        const sphere = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-        skeleton.add(sphere);
-      }
-      scene.add(skeleton);
-      camera3D.lookAt(0, 0, 0);
-
-      function animate() {
-        if (isAnalyzing) {
-          animateId = requestAnimationFrame(animate);
-          renderer.render(scene, camera3D);
-        }
-      }
-      if (isAnalyzing) animate();
-
-      log('3D Skeleton ready');
-    } catch (err) {
-      log('3D init failed (using 2D fallback):', err.message);
-      use3D = false;
-      init2DFallback();
-    }
-
-    // Controls
-    document.getElementById('rotate-view')?.addEventListener('click', () => {
-      if (skeleton) skeleton.rotation.y += Math.PI / 4;
-    });
-    let is3DView = true;
-    document.getElementById('toggle-3d')?.addEventListener('click', () => {
-      is3DView = !is3DView;
-      if (skeleton) skeleton.scale.setScalar(is3DView ? 1 : 0.5);
-      const btn = document.getElementById('toggle-3d');
-      if (btn) btn.innerHTML = `<i class="fas fa-cube"></i> ${is3DView ? '2D View' : '3D View'}`;
-    });
-  }
-
-  function init2DFallback() {
-    if (!skeletonCtx) return;
-    log('2D Skeleton fallback');
-    skeletonCanvas.width = skeletonCanvas.clientWidth;
-    skeletonCanvas.height = skeletonCanvas.clientHeight;
-    skeletonCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
+    
+    // Set canvas size
+    const rect = container.getBoundingClientRect();
+    skeletonCanvas.width = rect.width;
+    skeletonCanvas.height = rect.height;
+    
+    log('2D Skeleton canvas ready for landmarks');
     drawStaticHuman2D();
   }
 
   function drawStaticHuman2D() {
     if (!skeletonCtx) return;
     const w = skeletonCanvas.width, h = skeletonCanvas.height, cx = w / 2, cy = h / 2;
+    
+    // Clear canvas
+    skeletonCtx.clearRect(0, 0, w, h);
+    
+    // Draw static human figure
     skeletonCtx.strokeStyle = '#00ff00';
     skeletonCtx.lineWidth = 2;
+    skeletonCtx.fillStyle = '#00ff00';
+    
     skeletonCtx.beginPath();
+    // Head
     skeletonCtx.arc(cx, cy - 50, 20, 0, Math.PI * 2);
-    skeletonCtx.moveTo(cx, cy - 30); skeletonCtx.lineTo(cx, cy + 50);
-    skeletonCtx.moveTo(cx, cy); skeletonCtx.lineTo(cx - 40, cy + 20);
-    skeletonCtx.moveTo(cx, cy); skeletonCtx.lineTo(cx + 40, cy + 20);
-    skeletonCtx.moveTo(cx, cy + 50); skeletonCtx.lineTo(cx - 30, cy + 100);
-    skeletonCtx.moveTo(cx, cy + 50); skeletonCtx.lineTo(cx + 30, cy + 100);
+    // Body
+    skeletonCtx.moveTo(cx, cy - 30); 
+    skeletonCtx.lineTo(cx, cy + 50);
+    // Arms
+    skeletonCtx.moveTo(cx, cy - 10); 
+    skeletonCtx.lineTo(cx - 40, cy + 10);
+    skeletonCtx.moveTo(cx, cy - 10); 
+    skeletonCtx.lineTo(cx + 40, cy + 10);
+    // Legs
+    skeletonCtx.moveTo(cx, cy + 50); 
+    skeletonCtx.lineTo(cx - 30, cy + 100);
+    skeletonCtx.moveTo(cx, cy + 50); 
+    skeletonCtx.lineTo(cx + 30, cy + 100);
     skeletonCtx.stroke();
   }
 
   function updateSkeleton2D(landmarks) {
-    if (!skeletonCtx) return;
+    if (!skeletonCtx || !skeletonCanvas) return;
+    
     const w = skeletonCanvas.width, h = skeletonCanvas.height;
+    
+    // Clear canvas
     skeletonCtx.clearRect(0, 0, w, h);
-    skeletonCtx.strokeStyle = '#00ff00';
-    skeletonCtx.lineWidth = 3;
-    skeletonCtx.fillStyle = '#ff0000';
-
+    
     if (!landmarks || landmarks.length === 0) {
       drawStaticHuman2D();
       return;
     }
 
+    // Draw connections (bones)
+    skeletonCtx.strokeStyle = '#00ff00';
+    skeletonCtx.lineWidth = 3;
     skeletonCtx.beginPath();
+    
     CONNECTIONS.forEach(([i, j]) => {
       if (landmarks[i]?.visibility > VISIBLE_THRESHOLD && landmarks[j]?.visibility > VISIBLE_THRESHOLD) {
-        const x1 = landmarks[i].x * w, y1 = landmarks[i].y * h;
-        const x2 = landmarks[j].x * w, y2 = landmarks[j].y * h;
+        const x1 = landmarks[i].x * w;
+        const y1 = landmarks[i].y * h;
+        const x2 = landmarks[j].x * w;
+        const y2 = landmarks[j].y * h;
+        
         skeletonCtx.moveTo(x1, y1);
         skeletonCtx.lineTo(x2, y2);
       }
     });
     skeletonCtx.stroke();
 
+    // Draw landmarks (joints)
+    skeletonCtx.fillStyle = '#ff0000';
     landmarks.forEach(lm => {
       if (lm.visibility > VISIBLE_THRESHOLD) {
-        const x = lm.x * w, y = lm.y * h;
+        const x = lm.x * w;
+        const y = lm.y * h;
+        
         skeletonCtx.beginPath();
-        skeletonCtx.arc(x, y, 3, 0, Math.PI * 2);
+        skeletonCtx.arc(x, y, 4, 0, Math.PI * 2);
         skeletonCtx.fill();
       }
     });
+
+    // Draw landmark numbers (optional - for debugging)
+    if (DEBUG) {
+      skeletonCtx.fillStyle = '#ffffff';
+      skeletonCtx.font = '10px Arial';
+      landmarks.forEach((lm, i) => {
+        if (lm.visibility > VISIBLE_THRESHOLD) {
+          const x = lm.x * w;
+          const y = lm.y * h;
+          skeletonCtx.fillText(i.toString(), x + 5, y - 5);
+        }
+      });
+    }
   }
 
-  function updateSkeleton3D(landmarks) {
-    if (!skeleton || !landmarks || landmarks.length < 33) return;
-
-    landmarks.forEach((lm, i) => {
-      const sphere = skeleton.children[i];
-      if (sphere) {
-        sphere.position.set((lm.x - 0.5) * 4, -(lm.y - 0.5) * 4, (lm.z || 0) * 4);
-        sphere.visible = lm.visibility > VISIBLE_THRESHOLD;
-      }
-    });
-
-    CONNECTIONS.forEach(([i, j], idx) => {
-      const line = skeleton.children[33 + idx];
-      if (line && landmarks[i]?.visibility > VISIBLE_THRESHOLD && landmarks[j]?.visibility > VISIBLE_THRESHOLD) {
-        const p1 = new THREE.Vector3((landmarks[i].x - 0.5) * 4, -(landmarks[i].y - 0.5) * 4, (landmarks[i].z || 0) * 4);
-        const p2 = new THREE.Vector3((landmarks[j].x - 0.5) * 4, -(landmarks[j].y - 0.5) * 4, (landmarks[j].z || 0) * 4);
-        line.geometry.setFromPoints([p1, p2]);
-        line.visible = true;
-      } else {
-        line.visible = false;
-      }
-    });
-  }
-
-    // Pose results (no errors, clean feed)
+  // Pose results (no errors, clean feed)
   function onPoseResults(results) {
     if (!ctx || !canvas) return;
     ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
@@ -533,12 +466,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Optional backend send (no error if 404/offline)
     if (typeof fetch !== 'undefined') {
-      fetch('/analyze', {
+      fetch('/api/sample', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ frame: frameDataItem, stage: 'sample' })
       }).catch(err => {
-        // Silent fallback: continue offline
         if (DEBUG) error('Backend sample send failed (offline mode):', err);
       });
     }
@@ -552,7 +484,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Optional backend start (no error if 404)
     if (typeof fetch !== 'undefined') {
       try {
-        await fetch('/analyze', {
+        await fetch('/api/sample', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ duration, stage: 'start' })
@@ -609,7 +541,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Optional backend finalize (no error if 404)
     if (typeof fetch !== 'undefined') {
       try {
-        const response = await fetch('/analyze', {
+        const response = await fetch('/api/sample', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ data: analysisData, stage: 'finalize' })
@@ -678,7 +610,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const stopBtn = document.getElementById('stop-camera');
         const captureBtn = document.getElementById('capture-frame');
         if (statusEl) statusEl.textContent = 'Initializing...';
-        if (indicatorEl) indicatorEl.className = 'indicator-dot yellow'; // Add CSS for yellow
+        if (indicatorEl) indicatorEl.className = 'indicator-dot yellow';
         if (overlayEl) overlayEl.style.display = 'block';
         if (cameraOverlayEl) cameraOverlayEl.style.display = 'none';
         if (startBtn) startBtn.disabled = true;
@@ -698,7 +630,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             resolve();
           };
           video.addEventListener('loadedmetadata', onLoaded);
-          setTimeout(resolve, 3000); // Fallback
+          setTimeout(resolve, 100); // Fallback
         }
       });
 
@@ -758,7 +690,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       let msg = 'Analysis start failed. ';
       if (err.name === 'NotAllowedError') msg += 'Allow camera access.';
       else if (err.name === 'NotFoundError') msg += 'No camera found.';
-      else if (err.message.includes('WebGL')) msg += 'Graphics fallback active.';
       else msg += err.message || 'Unknown error.';
       alert(msg);
 
@@ -779,6 +710,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     log('Stopping analysis');
     isAnalyzing = false;
 
+    // Cancel animation frame for immediate stop
+    if (typeof rafId !== 'undefined' && rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+
     // Camera stop (safe check)
     if (camera && typeof camera.stop === 'function') {
       camera.stop();
@@ -788,11 +725,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (sampleInterval) {
       clearInterval(sampleInterval);
       sampleInterval = null;
-    }
-
-    if (animateId) {
-      cancelAnimationFrame(animateId);
-      animateId = null;
     }
 
     // Stop stream tracks
@@ -817,10 +749,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (overlayEl) overlayEl.style.display = 'block';
 
       // Clear skeleton
-      if (use3D && renderer && skeleton) {
-        renderer.clear();
-        skeleton.visible = false;
-      } else if (skeletonCtx) {
+      if (skeletonCtx) {
         skeletonCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
         drawStaticHuman2D();
       }
@@ -846,11 +775,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       skeletonCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
       drawStaticHuman2D();
     }
-    if (use3D && renderer && skeleton) {
-      renderer.clear();
-      skeleton.visible = false;
-      skeleton.rotation.y = 0;
-    }
 
     batchUpdate(() => {
       const cameraOverlayEl = document.getElementById('camera-overlay');
@@ -871,6 +795,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (trendEl) trendEl.innerHTML = '<i class="fas fa-minus"></i> <span>No previous data</span>';
         localStorage.removeItem(`prev_${type}`);
       });
+      
       const landmarksEl = document.getElementById('landmarks-count');
       const confEl = document.getElementById('confidence-score');
       const fpsEl = document.getElementById('frame-rate');
@@ -1083,6 +1008,10 @@ Generated by AI Critical Action Analyzer | Stay Active & Balanced! 🚀
     if (camera && typeof camera.stop === 'function') camera.stop();
     if (sampleInterval) clearInterval(sampleInterval);
     if (animateId) cancelAnimationFrame(animateId);
+    if (use3D && renderer) {
+      renderer.dispose();
+      renderer = null;
+    }
   });
 
   // Initial UI setup (reset to default state)
@@ -1118,8 +1047,6 @@ Generated by AI Critical Action Analyzer | Stay Active & Balanced! 🚀
     error('Pre-init Pose failed:', err);
     alert('Pose detection setup failed. Check internet and refresh.');
   });
-
   log('AI Critical Action Analyzer fully initialized');
-  log('WebGL Supported:', isWebGLSupported());
   log('Ready for analysis. Select timer, click Start, and perform actions in frame.');
 });

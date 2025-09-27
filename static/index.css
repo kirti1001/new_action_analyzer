@@ -92,6 +92,8 @@ body {
   margin-bottom: var(--spacing-sm);
   background: var(--primary-gradient);
   -webkit-background-clip: text;
+  background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
@@ -430,6 +432,7 @@ body {
   border-radius: 4px;
   background: linear-gradient(90deg, #4a6bff, #8a2be2);
   outline: none;
+  appearance: none;
   -webkit-appearance: none;
 }
 
