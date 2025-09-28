@@ -143,6 +143,10 @@
             <button id="start-camera" class="btn btn-primary">
               <i class="fas fa-play"></i> Start Analysis
             </button>
+            <input type="file" id="upload-video" accept="video/*" style="display: none;" >
+            <button type="button" class="upload-btn" onclick="document.getElementById('upload-video').click()">
+                Upload Video
+            </button>
             <button id="stop-camera" class="btn btn-secondary" disabled>
               <i class="fas fa-stop"></i> Stop Analysis
             </button>
@@ -377,7 +381,7 @@
         <h4>Subscribe</h4>
         <p>Get updates on new features</p>
         <div class="subscribe-form">
-          <input type="email" placeholder="Your email address">
+          <input type="email" id="subscribe-email" placeholder="Your email address">
           <button class="btn btn-primary btn-sm">Subscribe</button>
         </div>
       </div>
@@ -389,28 +393,6 @@
 
   <!-- <script type="module" src="{{ url_for('static', filename='js/action.js') }}"></script> -->
   <script type="module" src="{{ url_for('static', filename='js/index.js') }}"></script>
-  <!-- <script>
-    // Mobile menu functionality for areas dropdown
-    document.addEventListener('DOMContentLoaded', function() {
-      const mobileMenuBtn = document.querySelector('.mobile-menu-btn');
-      const navLinks = document.querySelector('.nav-links');
-      const areasDropdown = document.querySelector('.areas-dropdown');
-      
-      mobileMenuBtn.addEventListener('click', function() {
-        navLinks.classList.toggle('active');
-        document.querySelector('.mobile-auth').classList.toggle('active');
-      });
-      
-      // Toggle areas dropdown on mobile
-      if (window.innerWidth <= 992) {
-        const areasLink = document.querySelector('.areas-dropdown .nav-link');
-        areasLink.addEventListener('click', function(e) {
-          e.preventDefault();
-          areasDropdown.classList.toggle('active');
-        });
-      }
-    });
-  </script> -->
-
+  
 </body>
 </html>

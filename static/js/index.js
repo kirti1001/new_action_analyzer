@@ -1,6 +1,3 @@
-// index.js (Optimized AI Critical Action Analyzer - Efficient Load Balancing & Error-Free)
-// Simplified for core tasks: Timer (default 5s), Start/Stop/Reset, Pose at 30 FPS (sample 2/sec), Local data collection (backend optional),
-// Dynamic UI, Synced skeleton (2D canvas only), Data-based report. No spaces in getUser Media, full syntax check, no assumptions.
 
 const DEBUG = true;
 
@@ -15,13 +12,13 @@ function error(...args) {
 // Constants
 const FPS_CAP = 20; // Pose ~30 FPS
 const SAMPLING_FPS = 2; // Sample 2/sec
-const VISIBLE_THRESHOLD = 0.5;
-const ANALYSIS_MAX_SAMPLES = 20;
+const VISIBLE_THRESHOLD = 0.4;
+const ANALYSIS_MAX_SAMPLES = 100;
 const RETRY_ATTEMPTS = 3;
 const CONNECTIONS = [
   [11,12],[11,13],[13,15],[12,14],[14,16],
   [23,24],[23,25],[25,27],[24,26],[26,28],
-  [0,11],[0,12],[0,23],[0,24],[11,23],[12,24]
+  [0,23],[0,24],[11,23],[11,12],[12,24]
 ];
 
 // Throttle for efficiency
@@ -112,7 +109,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const updateSkeletonThrottle = throttle((landmarks) => {
     latestLandmarks = landmarks;
     if (skeletonCtx) updateSkeleton2D(landmarks);
-  }, 1000 / FPS_CAP);
+  }, 100 / FPS_CAP);
 
   // Navbar (simplified, no errors)
   const mobileMenuBtn = document.querySelector('.mobile-menu-btn');
@@ -211,9 +208,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 
   // Pose init (no errors)
-  async function initPose(attempt = 1) {
-    try {
-      log(`Init Pose (attempt ${attempt})`);
       pose = new Pose({
         locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.2/${file}`
       });
@@ -226,16 +220,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
       pose.onResults(onPoseResults);
       log('Pose ready');
-      return pose;
-    } catch (err) {
-      error('Pose init failed:', err);
-      if (attempt < RETRY_ATTEMPTS) {
-        await new Promise(r => setTimeout(r, 1000));
-        return initPose(attempt + 1);
-      }
-      throw err;
-    }
-  }
 
   // Skeleton init (2D canvas only - no Three.js)
   function initSkeleton() {
@@ -390,7 +374,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       previousLandmarks = Array.from(results.poseLandmarks);
     } else {
       noPoseTimer++;
-      if (noPoseTimer > 90) { // ~3s at 30 FPS
+      if (noPoseTimer > 90 && isAnalyzing) { // ~3s at 30 FPS
         alert('No pose detected. Ensure you are visible and centered in frame.');
         noPoseTimer = 0;
       }
@@ -424,7 +408,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     localStorage.setItem(`prev_${type}`, rounded.toString());
   }
 
-  // Sample frame (2/sec, sequential data for backend - optional)
+  // Sample frame (2/sec, sequential data for backend)
   function sampleFrame(second, frameIndex, landmarks) {
     if (frameData.length >= ANALYSIS_MAX_SAMPLES) return;
 
@@ -502,7 +486,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
 
-      if (latestLandmarks.length > 0) {
+      if (latestLandmarks.length > 3) {
         samplesInSecond++;
         sampleFrame(currentSecond, samplesInSecond, latestLandmarks);
 
@@ -567,7 +551,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (reportSection) reportSection.style.display = 'block';
 
     alert(`Analysis complete! ${frameData.length} frames collected. Check console for data.`);
-    stopCamera();
+    //stopCamera();
   }
 
   // Start camera & analysis
@@ -618,12 +602,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (captureBtn) captureBtn.disabled = false;
       });
 
-      // Init pose
-      if (!pose) await initPose();
-
       // Wait for video ready
       await new Promise(resolve => {
-        if (video.readyState >= 2) resolve();
+        if (video.readyState >= 1) resolve();
         else {
           const onLoaded = () => {
             video.removeEventListener('loadedmetadata', onLoaded);
@@ -660,6 +641,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       camera = new Camera(video, {
         onFrame: async () => {
           if (pose && isAnalyzing) {
+            // async function processFrame() {
+            //   if (!isAnalyzing) return;
+            //    await pose.send({ image: video });
+            // }
             await pose.send({ image: video });
           }
         },
@@ -699,17 +684,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const startBtn = document.getElementById('start-camera');
         if (statusEl) statusEl.textContent = 'Error';
         if (indicatorEl) indicatorEl.className = 'indicator-dot red';
-        if (startBtn) startBtn.disabled = false;
+        if (startBtn) startBtn.disabled = true;
       });
-      isAnalyzing = false;
+      isAnalyzing = true;
     }
   }
 
   // Stop (manual or auto)
   function stopCamera() {
     log('Stopping analysis');
-    isAnalyzing = false;
-
     // Cancel animation frame for immediate stop
     if (typeof rafId !== 'undefined' && rafId) {
       cancelAnimationFrame(rafId);
@@ -717,10 +700,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Camera stop (safe check)
-    if (camera && typeof camera.stop === 'function') {
-      camera.stop();
-      camera = null;
-    }
+    // if (camera && typeof camera.stop === 'function') {
+    //   camera.stop();
+    //   camera = null;
+    // }
 
     if (sampleInterval) {
       clearInterval(sampleInterval);
@@ -733,6 +716,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       video.srcObject = null;
       video.pause();
     }
+    
+    isAnalyzing = false;
 
     batchUpdate(() => {
       const startBtn = document.getElementById('start-camera');
@@ -1043,10 +1028,6 @@ Generated by AI Critical Action Analyzer | Stay Active & Balanced! 🚀
 
   // Pre-initialize (non-blocking)
   initSkeleton(); // Setup skeleton (2D fallback if WebGL fails)
-  initPose().catch(err => {
-    error('Pre-init Pose failed:', err);
-    alert('Pose detection setup failed. Check internet and refresh.');
-  });
   log('AI Critical Action Analyzer fully initialized');
   log('Ready for analysis. Select timer, click Start, and perform actions in frame.');
 });
