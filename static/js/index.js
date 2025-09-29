@@ -711,7 +711,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Stop stream tracks
-    if (video && video.srcObject) {
+    if (video || video.srcObject) {
       video.srcObject.getTracks().forEach(track => track.stop());
       video.srcObject = null;
       video.pause();
